@@ -56,6 +56,9 @@ textarea:focus,input:focus{outline:none}
 .rpg .txt{font-family:var(--read);font-size:13px;line-height:1.75}
 .toast{position:absolute;left:20px;right:20px;bottom:18px;z-index:40;background:var(--ink);border:3px solid var(--sky);color:var(--sky);padding:10px 14px;font-size:15px;text-align:center;pointer-events:none;animation:toastIn .25s steps(3)}
 .toast.ok{border-color:var(--mint);color:var(--mint)}
+.toast.act{pointer-events:auto;display:flex;align-items:center;justify-content:center;gap:12px}
+.toast .tbtn{flex:none;background:var(--sky);color:var(--ink);border:3px solid var(--paper);padding:4px 12px;font-size:14px;min-height:36px}
+.stn.gomi{background:#d8dcd4}
 .toast.gold{border-color:var(--gold);color:var(--gold)}
 .h-sub{font-size:13px;color:var(--mint);letter-spacing:.08em}
 
@@ -350,6 +353,16 @@ function toast(msg, cls){
   document.querySelectorAll('.toast').forEach(t=>t.remove());
   const t = document.createElement('div'); t.className='toast '+(cls||''); t.textContent=msg; view.appendChild(t);
   clearTimeout(toastTimer); toastTimer = setTimeout(()=>t.remove(), 2000);
+}
+// ボタン付きトースト（誤操作の直後にもどせる導線）
+function toastAct(msg, label, fn){
+  document.querySelectorAll('.toast').forEach(t=>t.remove());
+  const t = document.createElement('div'); t.className='toast act';
+  const s = document.createElement('span'); s.textContent = msg; t.appendChild(s);
+  const b = document.createElement('button'); b.className='tbtn'; b.textContent = label;
+  b.onclick = ()=>{ clearTimeout(toastTimer); t.remove(); fn(); };
+  t.appendChild(b); view.appendChild(t);
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>t.remove(), 5000);
 }
 function burst(word, sub, cls){
   const fx = document.createElement('div'); fx.className='fx';
@@ -807,7 +820,21 @@ async function xTrash(){
   if(K.last && K.last.id===cur.id) K.last = null;
   K.deciding = false;
   renderCard();
-  toast('ゴミ箱へ外した');
+  toastAct('ゴミ箱へ外した', 'もどす ↩', ()=>undoTrash(cur));
+}
+// ゴミ箱に入れた直後の取り消し：その場で山へもどす
+async function undoTrash(it){
+  try{
+    await rpc('flow_set_state', { p_secret: SECRET, p_id: it.id, p_state:'溜まっている' });
+  }catch(e){
+    toast('もどせなかった。流れのゴミ箱からもどせるで');
+    return;
+  }
+  it.state = '溜まっている';
+  K.order = [it.id].concat(K.order.filter(x=>x!==it.id));
+  K.deal++; K.ret = true;
+  renderCard();
+  toast('山にもどした','ok');
 }
 function xDecide(){
   const cur = deck()[0]; if(!cur || K.deciding) return; K.deciding=true;
@@ -962,6 +989,7 @@ const STATIONS = [
   { id:'tataki', name:'叩き台', sub:'叩き台あり', color:'#a77bff', match:i=>i.state==='叩き台あり' },
   { id:'kobo', name:'工房', sub:'出口・最後は本人の手', color:'#ffd23f', exit:true, match:i=>i.kind==='直し' },
   { id:'deta', name:'出た', sub:'X・note', color:'#ff7ab6', out:true, match:i=>i.state==='出た' },
+  { id:'gomi', name:'ゴミ箱', sub:'外した札・言葉は残ってる', color:'#8d9b8f', all:true, match:i=>i.state==='外した' },
 ];
 function periodItems(){
   const now = new Date();
@@ -978,8 +1006,8 @@ function renderNagare(sheet){
   const inN = P.filter(i=>i.state==='入った').length;
   const stuckN = P.filter(i=>MID_STATES.includes(i.state)).length;
   const outN = P.filter(i=>i.state==='出た').length;
-  const stHtml = s => { const its = P.filter(s.match);
-    return `<button class="stn ${s.exit?'exit':''} ${s.out?'out':''}" onclick="go('nagare/${s.id}')">
+  const stHtml = s => { const its = (s.all ? ITEMS : P).filter(s.match);
+    return `<button class="stn ${s.exit?'exit':''} ${s.out?'out':''} ${s.id==='gomi'?'gomi':''}" onclick="go('nagare/${s.id}')">
       <div class="nm"><span>${s.name}</span><small>${s.sub}</small></div>
       <div class="blocks">${its.slice(0,30).map(()=>`<i style="background:${s.color}"></i>`).join('') || '<span style="font-size:11px;color:#4b4f45">まだない</span>'}</div>
       ${its.length?`<span class="cnt">${its.length}</span>`:''}
@@ -1006,7 +1034,7 @@ function renderNagare(sheet){
           ${stHtml(STATIONS[0])}${stHtml(STATIONS[1])}
           <div class="st-row">${stHtml(STATIONS[2])}${stHtml(STATIONS[3])}</div>
           <div class="lane-note">壁打ちと溜めるは並んで走る</div>
-          ${stHtml(STATIONS[4])}${stHtml(STATIONS[5])}${stHtml(STATIONS[6])}
+          ${stHtml(STATIONS[4])}${stHtml(STATIONS[5])}${stHtml(STATIONS[6])}${stHtml(STATIONS[7])}
         </div>
       </div>
     </div>
@@ -1016,7 +1044,7 @@ function renderNagare(sheet){
 async function refreshFlow(){ await loadAll(); render(); toast('流れを更新した','ok'); }
 function openSheet(id){
   const s = STATIONS.find(x=>x.id===id); if(!s) return;
-  const its = periodItems().filter(s.match);
+  const its = (s.all ? ITEMS : periodItems()).filter(s.match);
   const bg = document.createElement('div'); bg.className='sheet-bg'; bg.onclick=()=>go('nagare');
   const sh = document.createElement('div'); sh.className='sheet';
   sh.innerHTML = `<div class="sh-h"><div><div class="big">${s.name}</div><div class="h-sub">${s.sub}・${its.length}こ</div></div><button class="px x" onclick="go('nagare')" aria-label="閉じる">✕</button></div>
