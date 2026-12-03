@@ -111,12 +111,20 @@ textarea:focus,input:focus{outline:none}
 .bars{display:flex;gap:3px;align-items:center;height:24px}
 .bars i{display:block;width:4px;background:var(--paper);animation:mic .6s steps(3) infinite}
 .throw{margin:16px 0 0;height:64px;width:100%;background:var(--gold);color:var(--ink);font-size:24px}
-.dest-chips{display:flex;gap:8px;margin-top:12px;align-items:center}
+.dest-chips{display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap}
 .dest-chips .dc-lbl{font-size:11px;color:var(--mint);letter-spacing:.08em;flex:none}
-.dchip{flex:1;height:40px;background:#fff;color:var(--ink);border:3px solid var(--ink);box-shadow:3px 3px 0 var(--ink);font-size:14px;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 4px;cursor:pointer}
+.dchip{flex:1 1 30%;min-width:0;height:40px;background:#fff;color:var(--ink);border:3px solid var(--ink);box-shadow:3px 3px 0 var(--ink);font-size:14px;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 6px;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .dchip .dot{width:9px;height:9px;border:2px solid var(--ink);flex:none;background:transparent}
+.dchip .lb{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .dchip.on{background:var(--gold);box-shadow:1px 1px 0 var(--ink);transform:translate(2px,2px)}
 .dchip.on .dot{background:var(--ink)}
+.dchip.free .dot{background:var(--mint)}
+.dchip.free.on .dot{background:var(--ink)}
+.addchip{flex:1 1 30%;min-width:0;height:40px;background:transparent;color:var(--mint);border:3px dashed var(--mint);font-size:14px;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 6px;cursor:pointer;user-select:none;-webkit-user-select:none}
+.chip-edit{flex:1 1 100%;display:flex;gap:8px;align-items:center}
+.chip-edit input{flex:1;min-width:0;height:40px;border:3px solid var(--ink);background:#fff;color:var(--ink);font-size:14px;font-family:var(--dot);padding:0 8px}
+.chip-edit .ce-ok{height:40px;padding:0 14px;background:var(--gold);color:var(--ink);border:3px solid var(--ink);box-shadow:3px 3px 0 var(--ink);font-size:14px;flex:none}
+.chip-edit .ce-ng{height:40px;width:40px;background:#fff;color:var(--ink);border:3px solid var(--ink);box-shadow:3px 3px 0 var(--ink);font-size:16px;flex:none}
 .throw.nudge{animation:shake .4s steps(4)}
 .recent{flex:none;padding:14px 0 12px}
 .recent .lbl{display:flex;justify-content:space-between;padding:0 16px;font-size:13px;color:var(--mint)}
@@ -433,7 +441,13 @@ function renderGate(){
 /* =====================================================
    1. 入口
    ===================================================== */
-const IN = { text:'', photos:[], rec:false, chip:null };
+const IN = { text:'', photos:[], rec:false, chip:null, adding:false };
+/* 自由チップ：本人が作った行き先チップを端末に保存して行に残す */
+const CHIP_LS = 'flow_free_chips';
+let FREE_CHIPS = [];
+try{ const raw = JSON.parse(localStorage.getItem(CHIP_LS) || '[]'); if(Array.isArray(raw)) FREE_CHIPS = raw.filter(t=>typeof t==='string' && t.trim()).map(t=>t.trim()); }catch(_){ FREE_CHIPS = []; }
+function saveFreeChips(){ try{ localStorage.setItem(CHIP_LS, JSON.stringify(FREE_CHIPS)); }catch(_){ } }
+let chipSuppressClick = false;
 function skyClass(){ const h=new Date().getHours(); return h<5?'night':h<10?'morning':h<16?'day':h<19?'evening':'night'; }
 function todayCount(){
   const t = new Date().toDateString();
@@ -476,13 +490,59 @@ function renderIreguchi(){
   document.getElementById('throwBtn').onclick = throwIn;
   drawAttach(); drawChips(); drawTiles();
 }
+const FIXED_CHIPS = [ ['仕事','仕事メモ'], ['ありさ','ありさと'], ['発信','発信の材料'] ];
 function drawChips(){
   const el = document.getElementById('destChips'); if(!el) return;
-  const defs = [ ['仕事','仕事メモ'], ['ありさ','ありさと'], ['発信','発信の材料'] ];
-  el.innerHTML = '<span class="dc-lbl">行き先</span>' + defs.map(([v,l])=>`<button class="dchip ${IN.chip===v?'on':''}" data-chip="${v}" aria-pressed="${IN.chip===v}"><span class="dot"></span>${l}</button>`).join('');
-  el.querySelectorAll('.dchip').forEach(b=>{ b.onclick = ()=>toggleChip(b.dataset.chip); });
+  let h = '<span class="dc-lbl">行き先</span>';
+  h += FIXED_CHIPS.map(([v,l])=>`<button class="dchip ${IN.chip===v?'on':''}" data-chip="${v}" aria-pressed="${IN.chip===v}"><span class="dot"></span><span class="lb">${l}</span></button>`).join('');
+  h += FREE_CHIPS.map(t=>{ const v = 'free:' + t; return `<button class="dchip free ${IN.chip===v?'on':''}" data-chip="${esc(v)}" aria-pressed="${IN.chip===v}" title="長押しで消せる"><span class="dot"></span><span class="lb">${esc(t)}</span></button>`; }).join('');
+  if(IN.adding){
+    h += `<span class="chip-edit"><input id="chipText" type="text" placeholder="行き先を書く" maxlength="20" aria-label="自由チップの文字"><button class="ce-ok" id="chipOk">決定</button><button class="ce-ng" id="chipCancel" aria-label="やめる">×</button></span>`;
+  }else{
+    h += `<button class="addchip" id="chipAdd">＋ 自由</button>`;
+  }
+  el.innerHTML = h;
+  el.querySelectorAll('.dchip').forEach(b=>{
+    b.onclick = ()=>{ if(chipSuppressClick){ chipSuppressClick = false; return; } toggleChip(b.dataset.chip); };
+  });
+  el.querySelectorAll('.dchip.free').forEach(b=>{
+    let timer = null;
+    const clear = ()=>{ if(timer){ clearTimeout(timer); timer = null; } };
+    b.addEventListener('pointerdown', ()=>{ clear(); timer = setTimeout(()=>{ timer = null; chipSuppressClick = true; deleteFreeChip(b.dataset.chip.slice(5)); }, 750); });
+    b.addEventListener('pointerup', clear);
+    b.addEventListener('pointercancel', clear);
+    b.addEventListener('pointerleave', clear);
+    b.addEventListener('contextmenu', e=>e.preventDefault());
+  });
+  const add = document.getElementById('chipAdd');
+  if(add) add.onclick = ()=>{ IN.adding = true; drawChips(); const i = document.getElementById('chipText'); if(i) i.focus(); };
+  if(IN.adding){
+    const inp = document.getElementById('chipText');
+    document.getElementById('chipOk').onclick = confirmFreeChip;
+    document.getElementById('chipCancel').onclick = ()=>{ IN.adding = false; drawChips(); };
+    if(inp) inp.addEventListener('keydown', e=>{
+      if(e.key === 'Enter'){ e.preventDefault(); confirmFreeChip(); }
+      if(e.key === 'Escape'){ IN.adding = false; drawChips(); }
+    });
+  }
 }
 function toggleChip(v){ IN.chip = (IN.chip===v) ? null : v; drawChips(); }
+function confirmFreeChip(){
+  const inp = document.getElementById('chipText');
+  const t = (inp ? inp.value : '').trim();
+  IN.adding = false;
+  if(!t){ drawChips(); return; }
+  if(!FREE_CHIPS.includes(t)){ FREE_CHIPS.push(t); saveFreeChips(); }
+  IN.chip = 'free:' + t;
+  drawChips();
+}
+function deleteFreeChip(t){
+  FREE_CHIPS = FREE_CHIPS.filter(x=>x!==t);
+  saveFreeChips();
+  if(IN.chip === 'free:' + t) IN.chip = null;
+  drawChips();
+  toast('チップを消した');
+}
 function drawAttach(){
   const txt = IN.text||'';
   const url = (txt.match(/https?:\/\/[^\s]+/)||[])[0];
@@ -523,8 +583,14 @@ async function throwIn(){
     if(photos.length) meta.photos = photos;
     const params = { p_secret: SECRET, p_source:'manual', p_body: txt, p_meta: meta };
     if(IN.chip){
-      meta.chip = IN.chip;
-      params.p_kind = (IN.chip==='仕事') ? '仕事メモ' : '種';
+      if(IN.chip.indexOf('free:') === 0){
+        const ft = IN.chip.slice(5);
+        meta.chip = ft;
+        params.p_kind = (ft==='仕事メモ') ? '仕事メモ' : '種';
+      }else{
+        meta.chip = IN.chip;
+        params.p_kind = (IN.chip==='仕事') ? '仕事メモ' : '種';
+      }
     }
     await rpc('flow_add', params);
   }catch(e){
@@ -538,7 +604,7 @@ async function throwIn(){
   Object.assign(fly.style,{left:(r.left-pr.left)+'px',top:(r.top-pr.top)+'px',width:r.width+'px',height:Math.min(r.height,120)+'px'});
   view.appendChild(fly);
   requestAnimationFrame(()=>requestAnimationFrame(()=>Object.assign(fly.style,{left:'60px',top:'66px',width:'14px',height:'14px',padding:'0',fontSize:'0',background:'#ffd23f'})));
-  IN.text=''; IN.photos=[]; IN.chip=null; ta.value=''; drawAttach(); drawChips();
+  IN.text=''; IN.photos=[]; IN.chip=null; IN.adding=false; ta.value=''; drawAttach(); drawChips();
   btn.disabled = false; btn.textContent = 'ほうりこむ ▼';
   setTimeout(async ()=>{ fly.remove(); await loadAll(); drawTiles(); toast('入った！ 分けるのは裏でやっとく','ok'); }, 600);
 }
