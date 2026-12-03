@@ -175,6 +175,8 @@ textarea:focus,input:focus{outline:none}
 .b-undo{width:60px;flex:none;font-size:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;gap:2px}
 .b-undo span{font-size:10px}
 .b-go{flex:1.6;background:var(--gold);color:var(--ink)}
+.trashrow{display:flex;justify-content:center;padding:10px 0 0}
+.b-trash{height:46px;padding:0 26px;background:#2a4536;color:#a9c4b4;font-size:15px}
 .subacts{display:flex;justify-content:center;gap:26px;padding:4px 0 8px}
 .subacts button{height:44px;border:none;background:transparent;color:var(--mint);font-size:14px}
 .fx{position:absolute;inset:0;pointer-events:none;z-index:60}
@@ -662,8 +664,8 @@ function renderCard(){
     <div class="acts">
       <button class="px b-pass" onclick="xPass()">◀ パス</button>
       <button class="px b-undo" onclick="xUndo()" ${K.last?'':'disabled'} style="background:${K.last?'#43d9ff':'#2a4536'};color:${K.last?'#0b1510':'#6f8577'}" aria-label="ひとつ戻る">↶<span>もどる</span></button>
-      <button class="px b-go" onclick="xDecide()">これだ！ ▶</button>
     </div>
+    <div class="trashrow"><button class="px b-trash" onclick="xTrash()" aria-label="この札をゴミ箱へ外す">ゴミ箱</button></div>
     <div class="subacts"><button onclick="K.cur=null;K.draft='';go('kobo/edit')">＋ 白紙から</button><button onclick="go('ireguchi')">＋ 気づき（入口へ）</button></div>
   </div>`;
   const c = document.getElementById('card');
@@ -723,6 +725,25 @@ function xPass(){
 function xUndo(){
   const l = K.last; if(!l || l.type!=='pass') return;
   K.order=[l.id].concat(K.order.filter(x=>x!==l.id)); K.deal++; K.ret=true; K.last=null; renderCard(); toast('↶ パスした札を戻した');
+}
+// ゴミ箱：札を山から外す（言葉は消えない。流れの詳細から「山にもどす」で復元できる）
+async function xTrash(){
+  const cur = deck()[0]; if(!cur || K.deciding) return;
+  K.deciding = true;
+  try{
+    await rpc('flow_set_state', { p_secret: SECRET, p_id: cur.id, p_state:'外した' });
+  }catch(e){
+    K.deciding = false;
+    toast('外せなかった。もう一度ためして');
+    return;
+  }
+  cur.state = '外した';
+  K.order = K.order.filter(x=>x!==cur.id);
+  K.deal++; K.ret = false;
+  if(K.last && K.last.id===cur.id) K.last = null;
+  K.deciding = false;
+  renderCard();
+  toast('ゴミ箱へ外した');
 }
 function xDecide(){
   const cur = deck()[0]; if(!cur || K.deciding) return; K.deciding=true;
@@ -984,6 +1005,7 @@ function renderItemDetail(){
         ${it.meta&&it.meta.stuck?`<div style="margin-top:10px;font-size:13px;color:var(--red)">■ ${esc(it.meta.stuck)}</div>`:''}
         ${it.meta&&it.meta.route?`<div class="route" style="margin-top:10px;color:var(--paper)">行き先 <span class="to">${esc(it.meta.route)}</span>${it.meta.how?`・<b>${esc(it.meta.how)}</b>`:''}</div>${it.meta.note?`<div style="font-size:11px;color:#a9c4b4;margin-top:4px">${esc(it.meta.note)}</div>`:''}`:''}
         ${DECK_STATES.includes(it.state)?`<button class="px" onclick="openInKobo('${it.id}')" style="width:100%;height:50px;margin-top:14px;background:var(--gold);color:var(--ink);font-size:15px">工房でこの札を開く ▶</button>`:''}
+        ${it.state==='外した'?`<button class="px" onclick="restoreToDeck('${it.id}', this)" style="width:100%;height:50px;margin-top:14px;background:#43d9ff;color:var(--ink);font-size:15px">山にもどす ↩</button><div style="font-size:12px;color:#a9c4b4;margin-top:6px">ゴミ箱に外した札や。言葉は残ってるで。</div>`:''}
       </div>
       <div style="padding:14px 16px 0"><div style="font-size:17px;color:var(--gold)">通り道</div><div class="h-sub" style="margin-top:2px">入ってから、ここまで。続きもここから。</div></div>
       <div class="thread" style="margin-top:14px">
@@ -994,6 +1016,20 @@ function renderItemDetail(){
       </div>
     </div>
   </div>`;
+}
+// ゴミ箱から復元：state を「溜まっている」に戻してデッキへ復活させる
+async function restoreToDeck(id, btn){
+  if(btn){ btn.disabled = true; btn.textContent = 'もどしてる…'; }
+  try{
+    await rpc('flow_set_state', { p_secret: SECRET, p_id: id, p_state:'溜まっている' });
+  }catch(e){
+    if(btn){ btn.disabled = false; btn.textContent = '山にもどす ↩'; }
+    toast('もどせなかった。もう一度ためして');
+    return;
+  }
+  const it = BYID[id]; if(it) it.state = '溜まっている';
+  render();
+  toast('山にもどした','ok');
 }
 function openInKobo(id){
   syncDeck();
