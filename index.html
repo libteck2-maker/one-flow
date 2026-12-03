@@ -52,10 +52,8 @@ textarea:focus,input:focus{outline:none}
 
 /* 共通部品 */
 .tag{display:inline-block;color:var(--ink);border:3px solid var(--ink);padding:2px 7px;font-size:12px;line-height:1.3;white-space:nowrap}
-.rpg{position:relative;background:var(--ink);border:3px solid var(--paper);outline:3px solid var(--ink);padding:11px 13px 15px;color:var(--paper)}
-.rpg .who{font-size:12px;color:var(--mint);margin-bottom:5px}
+.rpg{position:relative;background:var(--ink);border:3px solid var(--paper);outline:3px solid var(--ink);padding:11px 13px;color:var(--paper)}
 .rpg .txt{font-family:var(--read);font-size:13px;line-height:1.75}
-.rpg .more{position:absolute;right:9px;bottom:3px;font-size:12px;animation:blink 1s steps(1) infinite}
 .toast{position:absolute;left:20px;right:20px;bottom:18px;z-index:40;background:var(--ink);border:3px solid var(--sky);color:var(--sky);padding:10px 14px;font-size:15px;text-align:center;pointer-events:none;animation:toastIn .25s steps(3)}
 .toast.ok{border-color:var(--mint);color:var(--mint)}
 .toast.gold{border-color:var(--gold);color:var(--gold)}
@@ -154,8 +152,7 @@ textarea:focus,input:focus{outline:none}
 .card{position:absolute;inset:0;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
 .card .anim{position:absolute;inset:0}
 .card .face{position:absolute;inset:0;background:var(--paper);border:4px solid var(--ink);display:flex;flex-direction:column;padding:18px 18px 16px;color:#1a1f1a;overflow:hidden}
-.card .seedh{margin-top:12px;font-size:12px;letter-spacing:.3em;color:#4b4f45}
-.card .seed{margin-top:4px;font-size:21px;line-height:1.5;color:var(--ink)}
+.card .seed{margin-top:12px;font-size:21px;line-height:1.5;color:var(--ink)}
 .card .seed.small{font-size:15px;line-height:1.6}
 .card .body{margin-top:8px;font-family:var(--read);font-size:14px;line-height:1.75;color:#2b2f28}
 .card .shine{position:absolute;inset:4px;pointer-events:none;background:linear-gradient(105deg,transparent 42%,rgba(255,255,255,.65) 50%,transparent 58%);background-size:260% 100%;animation:shine 3.6s ease-in-out infinite;mix-blend-mode:soft-light}
@@ -168,14 +165,7 @@ textarea:focus,input:focus{outline:none}
 .holdbox .hb{display:flex;gap:3px;height:16px}
 .holdbox .hb i{flex:1;background:var(--dim)}
 .empty{position:absolute;inset:0;border:4px dashed var(--mint);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:24px}
-.hint{display:flex;justify-content:space-between;padding:14px 22px 0;font-size:12px;color:var(--mint)}
-.acts{display:flex;gap:12px;padding:10px 22px 0}
-.acts button{height:60px;font-size:20px}
-.b-pass{flex:1;background:var(--red);color:var(--paper)}
-.b-undo{width:60px;flex:none;font-size:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;gap:2px}
-.b-undo span{font-size:10px}
-.b-go{flex:1.6;background:var(--gold);color:var(--ink)}
-.trashrow{display:flex;justify-content:center;padding:10px 0 0}
+.trashrow{display:flex;justify-content:center;padding:14px 0 0}
 .b-trash{height:46px;padding:0 26px;background:#2a4536;color:#a9c4b4;font-size:15px}
 .subacts{display:flex;justify-content:center;gap:26px;padding:4px 0 8px}
 .subacts button{height:44px;border:none;background:transparent;color:var(--mint);font-size:14px}
@@ -652,18 +642,13 @@ function renderCard(){
   <div class="screen">
     ${segHtml('x')}
     <div class="krow">
-      <div class="h-sub">種の山（溜まっている・叩き台あり）</div>
+      <div class="h-sub">種の山</div>
       <div class="cands" aria-label="ポスト候補 ${candCount()}件"><i></i>候補 ×${candCount()}</div>
     </div>
-    <div class="left">のこり ${d.length}まい　パスした札は山の後ろへ</div>
+    <div class="left">のこり ${d.length}まい</div>
     <div class="stage" id="stage">
       ${next?`<div class="nextc" style="background:${kindColor(next.kind)}"></div>`:''}
       ${cur?cardHtml(cur):`<div class="empty"><div style="font-size:22px">いま札はない</div><div style="font-size:14px;color:var(--mint);line-height:1.7">溜まった種ができたら<br>ここに札が入るで</div></div>`}
-    </div>
-    <div class="hint"><span>◀ はらって パス</span><span style="color:var(--gold)">ながおしで これだ！</span><span>もどす ▶</span></div>
-    <div class="acts">
-      <button class="px b-pass" onclick="xPass()">◀ パス</button>
-      <button class="px b-undo" onclick="xUndo()" ${K.last?'':'disabled'} style="background:${K.last?'#43d9ff':'#2a4536'};color:${K.last?'#0b1510':'#6f8577'}" aria-label="ひとつ戻る">↶<span>もどる</span></button>
     </div>
     <div class="trashrow"><button class="px b-trash" onclick="xTrash()" aria-label="この札をゴミ箱へ外す">ゴミ箱</button></div>
     <div class="subacts"><button onclick="K.cur=null;K.draft='';go('kobo/edit')">＋ 白紙から</button><button onclick="go('ireguchi')">＋ 気づき（入口へ）</button></div>
@@ -679,10 +664,9 @@ function cardHtml(c){
   return `<div class="card" id="card"><div class="anim" style="animation:${anim}">
     <div class="face" style="box-shadow:inset 0 0 0 6px ${col},8px 8px 0 #0b1510">
       <div style="display:flex;justify-content:space-between;align-items:center"><span class="tag" style="background:${col}">${esc(c.kind)}</span><span style="font-size:12px;color:#4b4f45">出典：${esc(srcLabel(c.source))}</span></div>
-      <div class="seedh">― 種 ―</div>
       <div class="seed${small}">${esc(c.body)}</div>
       <div style="flex:1;min-height:10px"></div>
-      <div class="rpg"><div class="who">AI「叩き台やで。このままは出さんといてな」</div><div class="txt">${ai?esc(ai):'まだ書いてへん。種だけで勝負できる札。'}</div><span class="more">▼</span></div>
+      ${ai?`<div class="rpg"><div class="txt">${esc(ai)}</div></div>`:''}
     </div>
     <div class="shine"></div>
     <div class="stamp pass">パス</div>
