@@ -111,6 +111,12 @@ textarea:focus,input:focus{outline:none}
 .bars{display:flex;gap:3px;align-items:center;height:24px}
 .bars i{display:block;width:4px;background:var(--paper);animation:mic .6s steps(3) infinite}
 .throw{margin:16px 0 0;height:64px;width:100%;background:var(--gold);color:var(--ink);font-size:24px}
+.dest-chips{display:flex;gap:8px;margin-top:12px;align-items:center}
+.dest-chips .dc-lbl{font-size:11px;color:var(--mint);letter-spacing:.08em;flex:none}
+.dchip{flex:1;height:40px;background:#fff;color:var(--ink);border:3px solid var(--ink);box-shadow:3px 3px 0 var(--ink);font-size:14px;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 4px;cursor:pointer}
+.dchip .dot{width:9px;height:9px;border:2px solid var(--ink);flex:none;background:transparent}
+.dchip.on{background:var(--gold);box-shadow:1px 1px 0 var(--ink);transform:translate(2px,2px)}
+.dchip.on .dot{background:var(--ink)}
 .throw.nudge{animation:shake .4s steps(4)}
 .recent{flex:none;padding:14px 0 12px}
 .recent .lbl{display:flex;justify-content:space-between;padding:0 16px;font-size:13px;color:var(--mint)}
@@ -427,7 +433,7 @@ function renderGate(){
 /* =====================================================
    1. 入口
    ===================================================== */
-const IN = { text:'', photos:[], rec:false };
+const IN = { text:'', photos:[], rec:false, chip:null };
 function skyClass(){ const h=new Date().getHours(); return h<5?'night':h<10?'morning':h<16?'day':h<19?'evening':'night'; }
 function todayCount(){
   const t = new Date().toDateString();
@@ -451,6 +457,7 @@ function renderIreguchi(){
         <textarea id="inText" placeholder="思いついたこと、リンク、&#10;仕事のメモ、写真。&#10;そのままでええ。" aria-label="放り込む中身"></textarea>
         <div class="attach" id="attach"></div>
       </div>
+      <div class="dest-chips" id="destChips"></div>
       <button class="px throw" id="throwBtn">ほうりこむ ▼</button>
     </div>
     <div class="recent">
@@ -467,8 +474,15 @@ function renderIreguchi(){
     e.target.value=''; drawAttach();
   };
   document.getElementById('throwBtn').onclick = throwIn;
-  drawAttach(); drawTiles();
+  drawAttach(); drawChips(); drawTiles();
 }
+function drawChips(){
+  const el = document.getElementById('destChips'); if(!el) return;
+  const defs = [ ['仕事','仕事メモ'], ['ありさ','ありさと'], ['発信','発信の材料'] ];
+  el.innerHTML = '<span class="dc-lbl">行き先</span>' + defs.map(([v,l])=>`<button class="dchip ${IN.chip===v?'on':''}" data-chip="${v}" aria-pressed="${IN.chip===v}"><span class="dot"></span>${l}</button>`).join('');
+  el.querySelectorAll('.dchip').forEach(b=>{ b.onclick = ()=>toggleChip(b.dataset.chip); });
+}
+function toggleChip(v){ IN.chip = (IN.chip===v) ? null : v; drawChips(); }
 function drawAttach(){
   const txt = IN.text||'';
   const url = (txt.match(/https?:\/\/[^\s]+/)||[])[0];
@@ -507,7 +521,12 @@ async function throwIn(){
   try{
     const meta = {};
     if(photos.length) meta.photos = photos;
-    await rpc('flow_add', { p_secret: SECRET, p_source:'manual', p_body: txt, p_meta: meta });
+    const params = { p_secret: SECRET, p_source:'manual', p_body: txt, p_meta: meta };
+    if(IN.chip){
+      meta.chip = IN.chip;
+      params.p_kind = (IN.chip==='仕事') ? '仕事メモ' : '種';
+    }
+    await rpc('flow_add', params);
   }catch(e){
     btn.disabled = false; btn.textContent = 'ほうりこむ ▼';
     toast('入れられなかった。もう一度ためして');
@@ -519,7 +538,7 @@ async function throwIn(){
   Object.assign(fly.style,{left:(r.left-pr.left)+'px',top:(r.top-pr.top)+'px',width:r.width+'px',height:Math.min(r.height,120)+'px'});
   view.appendChild(fly);
   requestAnimationFrame(()=>requestAnimationFrame(()=>Object.assign(fly.style,{left:'60px',top:'66px',width:'14px',height:'14px',padding:'0',fontSize:'0',background:'#ffd23f'})));
-  IN.text=''; IN.photos=[]; ta.value=''; drawAttach();
+  IN.text=''; IN.photos=[]; IN.chip=null; ta.value=''; drawAttach(); drawChips();
   btn.disabled = false; btn.textContent = 'ほうりこむ ▼';
   setTimeout(async ()=>{ fly.remove(); await loadAll(); drawTiles(); toast('入った！ 分けるのは裏でやっとく','ok'); }, 600);
 }
