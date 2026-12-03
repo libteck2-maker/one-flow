@@ -106,6 +106,8 @@ textarea:focus,input:focus{outline:none}
 .attach .tool.rec{background:var(--red);color:var(--paper)}
 .chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 8px;background:#e9f9ff;border:3px solid var(--ink);font-size:12px;color:var(--ink);max-width:180px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .thumb{width:44px;height:44px;border:3px solid var(--ink);object-fit:cover;image-rendering:pixelated;background:#ccc}
+.attach .upnote{font-size:11px;color:var(--mint)}
+.attach .upnote.ng{color:var(--red)}
 .bars{display:flex;gap:3px;align-items:center;height:24px}
 .bars i{display:block;width:4px;background:var(--paper);animation:mic .6s steps(3) infinite}
 .throw{margin:16px 0 0;height:64px;width:100%;background:var(--gold);color:var(--ink);font-size:24px}
@@ -433,7 +435,7 @@ function renderGate(){
 /* =====================================================
    1. 入口
    ===================================================== */
-const IN = { text:'', photos:[], rec:false, chip:null, adding:false };
+const IN = { text:'', photos:[], rec:false, chip:null, adding:false, uploading:0, photoFails:0 };
 /* 自由チップ：本人が作った行き先チップを端末に保存して行に残す */
 const CHIP_LS = 'flow_free_chips';
 let FREE_CHIPS = [];
@@ -476,11 +478,54 @@ function renderIreguchi(){
   ta.value = IN.text||'';
   ta.oninput = ()=>{ IN.text = ta.value; drawAttach(); };
   document.getElementById('photoIn').onchange = async e=>{
-    for(const f of e.target.files){ IN.photos.push(await new Promise(res=>{const r=new FileReader(); r.onload=()=>res(r.result); r.readAsDataURL(f);})); }
-    e.target.value=''; drawAttach();
+    const files = Array.from(e.target.files || []);
+    e.target.value='';
+    for(const f of files){
+      IN.uploading++; drawAttach();
+      try{ IN.photos.push(await uploadPhoto(f)); }
+      catch(err){ IN.photoFails++; }
+      IN.uploading--; drawAttach();
+    }
   };
   document.getElementById('throwBtn').onclick = throwIn;
   drawAttach(); drawChips(); drawTiles();
+}
+/* 写真は Storage（flow-photos バケット）に上げて、公開URLだけを meta.photos に持つ */
+function photoFileName(){
+  const d = new Date(), p = n => String(n).padStart(2,'0');
+  const rand = Array.from({length:6}, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random()*36)]).join('');
+  return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}-${rand}.jpg`;
+}
+function resizeToJpeg(file){
+  return new Promise((resolve, reject)=>{
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = ()=>{
+      try{
+        const MAX = 1600;
+        let w = img.naturalWidth, h = img.naturalHeight;
+        const scale = Math.min(1, MAX / Math.max(w, h));
+        w = Math.max(1, Math.round(w * scale)); h = Math.max(1, Math.round(h * scale));
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        c.toBlob(b => { if(b) resolve(b); else reject(new Error('jpeg変換に失敗')); }, 'image/jpeg', 0.85);
+      }catch(e){ URL.revokeObjectURL(url); reject(e); }
+    };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); reject(new Error('画像が読めない')); };
+    img.src = url;
+  });
+}
+async function uploadPhoto(file){
+  const blob = await resizeToJpeg(file);
+  const name = photoFileName();
+  const res = await fetch(SB_URL + '/storage/v1/object/flow-photos/' + name, {
+    method: 'POST',
+    headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY, 'Content-Type': 'image/jpeg' },
+    body: blob
+  });
+  if(!res.ok) throw new Error('storage upload failed: ' + res.status);
+  return SB_URL + '/storage/v1/object/public/flow-photos/' + name;
 }
 const FIXED_CHIPS = [ ['仕事','仕事メモ'], ['ありさ','ありさと'], ['発信','発信の材料'] ];
 function drawChips(){
@@ -544,7 +589,9 @@ function drawAttach(){
     <button class="tool" onclick="document.getElementById('photoIn').click()" aria-label="写真を足す">${icon('cam',20)}写真</button>
     <button class="tool ${IN.rec?'rec':''}" id="recBtn" aria-label="声で入れる">${IN.rec?'<span class="bars"><i></i><i style="animation-delay:.15s"></i><i style="animation-delay:.3s"></i><i style="animation-delay:.45s"></i></span>きいてる':icon('mic',20)+'声'}</button>
     ${url?`<span class="chip">${icon('link',16)}${esc(host)}</span>`:''}
-    ${IN.photos.map(p=>`<img class="thumb" src="${p}" alt="">`).join('')}`;
+    ${IN.photos.map(p=>`<img class="thumb" src="${p}" alt="">`).join('')}
+    ${IN.uploading?`<span class="upnote">写真を上げてる…</span>`:''}
+    ${IN.photoFails?`<span class="upnote ng">写真${IN.photoFails}枚 上げられなかった</span>`:''}`;
   document.getElementById('recBtn').onclick = toggleRec;
 }
 let recog = null;
@@ -565,6 +612,7 @@ function toggleRec(){
   recog.start();
 }
 async function throwIn(){
+  while(IN.uploading > 0){ await new Promise(r=>setTimeout(r, 150)); }
   const ta = document.getElementById('inText'); const txt = (IN.text||'').trim();
   if(!txt && !IN.photos.length){ const b=document.getElementById('throwBtn'); b.classList.remove('nudge'); void b.offsetWidth; b.classList.add('nudge'); toast('まだ空っぽやで。一言でも写真でも'); ta.focus(); return; }
   const btn = document.getElementById('throwBtn');
@@ -596,7 +644,7 @@ async function throwIn(){
   Object.assign(fly.style,{left:(r.left-pr.left)+'px',top:(r.top-pr.top)+'px',width:r.width+'px',height:Math.min(r.height,120)+'px'});
   view.appendChild(fly);
   requestAnimationFrame(()=>requestAnimationFrame(()=>Object.assign(fly.style,{left:'60px',top:'66px',width:'14px',height:'14px',padding:'0',fontSize:'0',background:'#ffd23f'})));
-  IN.text=''; IN.photos=[]; IN.chip=null; IN.adding=false; ta.value=''; drawAttach(); drawChips();
+  IN.text=''; IN.photos=[]; IN.chip=null; IN.adding=false; IN.photoFails=0; ta.value=''; drawAttach(); drawChips();
   btn.disabled = false; btn.textContent = 'ほうりこむ ▼';
   setTimeout(async ()=>{ fly.remove(); await loadAll(); drawTiles(); toast('入った！ 分けるのは裏でやっとく','ok'); }, 600);
 }
