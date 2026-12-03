@@ -330,6 +330,18 @@ const KIND_COLOR = { '種':'#5ce1a6','テーマ':'#a77bff','仕事メモ':'#7fa8
 const kindColor = k => KIND_COLOR[k] || '#fff6dc';
 const SRC_LABEL = { manual:'手入力', plaud:'Plaud', horibako:'放り箱', sekisho:'関所', talk:'トーク', notes:'視聴ノート', x:'X', watch:'Watch', flow:'流れ' };
 const srcLabel = s => SRC_LABEL[s] || s || '';
+// 出典表示：meta.author（発言者）があれば「X（くにあき @ata_uru）」の形で添える
+const srcWithAuthor = it => {
+  const base = srcLabel(it && it.source);
+  const a = it && it.meta && it.meta.author;
+  return a ? `${base}（${a}）` : base;
+};
+// 元のポストへのリンク（meta.url がある札だけ・全文シート用）
+const origPostLink = it => {
+  const u = it && it.meta && it.meta.url;
+  if(!u || !/^https:\/\//.test(u)) return '';
+  return `<div style="margin-top:12px"><a href="${esc(u)}" target="_blank" rel="noopener" style="display:inline-block;background:var(--paper);color:#1a1f1a;border:4px solid var(--ink);box-shadow:4px 4px 0 var(--ink);padding:8px 14px;font-size:14px;text-decoration:none">元のポストを開く ↗</a></div>`;
+};
 const aiOf = it => (it.meta && (it.meta.ai || it.meta.draft || it.meta.tataki)) || '';
 const photosOf = it => (it.meta && Array.isArray(it.meta.photos)) ? it.meta.photos : [];
 
@@ -711,7 +723,7 @@ function cardHtml(c){
   const small = (c.body||'').length > 60 ? ' small' : '';
   return `<div class="card" id="card"><div class="anim" style="animation:${anim}">
     <div class="face" style="box-shadow:inset 0 0 0 6px ${col},8px 8px 0 #0b1510">
-      <div style="display:flex;justify-content:space-between;align-items:center"><span class="tag" style="background:${col}">${esc(c.kind)}</span><span style="font-size:12px;color:#4b4f45">出典：${esc(srcLabel(c.source))}</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:center"><span class="tag" style="background:${col}">${esc(c.kind)}</span><span style="font-size:12px;color:#4b4f45">出典：${esc(srcWithAuthor(c))}</span></div>
       <div class="seed${small}">${esc(c.body)}</div>
       ${ai?`<div class="rpg" style="flex:none"><div class="txt">${esc(ai)}</div></div>`:''}
     </div>
@@ -758,9 +770,10 @@ function openCardFull(cur){
   const ai = aiOf(cur);
   const bg = document.createElement('div'); bg.className='sheet-bg cardfull';
   const sh = document.createElement('div'); sh.className='sheet cardfull';
-  sh.innerHTML = `<div class="sh-h"><div><div class="big">全文</div><div class="h-sub"><span class="tag" style="background:${col};font-size:11px;padding:0 6px">${esc(cur.kind)}</span> 出典：${esc(srcLabel(cur.source))}・${esc(fmtTime(cur.created_at))}</div></div><button class="px x" aria-label="閉じる">✕</button></div>
+  sh.innerHTML = `<div class="sh-h"><div><div class="big">全文</div><div class="h-sub"><span class="tag" style="background:${col};font-size:11px;padding:0 6px">${esc(cur.kind)}</span> 出典：${esc(srcWithAuthor(cur))}・${esc(fmtTime(cur.created_at))}</div></div><button class="px x" aria-label="閉じる">✕</button></div>
     <div class="scroll" style="flex:1;min-height:0;padding:4px 16px 20px">
       <div class="detailbody" style="box-shadow:inset 0 0 0 4px ${col},5px 5px 0 var(--ink)">${linkify(cur.body)}</div>
+      ${origPostLink(cur)}
       ${ai?`<div class="rpg" style="margin-top:14px"><div class="txt">${esc(ai)}</div></div>`:''}
     </div>`;
   const close = ()=>{ bg.remove(); sh.remove(); };
@@ -1047,12 +1060,13 @@ function renderItemDetail(){
       <div style="padding:6px 16px 0">
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           <span class="tag" style="background:#fff6dc">${esc(it.state)}</span>
-          <span style="font-size:12px;color:#a9c4b4">${esc(srcLabel(it.source))}・${esc(fmtTime(it.created_at))}</span>
+          <span style="font-size:12px;color:#a9c4b4">${esc(srcWithAuthor(it))}・${esc(fmtTime(it.created_at))}</span>
           ${it.meta&&it.meta.lock?'<span style="font-size:12px;color:#a9c4b4">🔒 外のAIには渡さない</span>':''}
         </div>
         <div class="detailbody" style="margin-top:12px">${linkify(it.body) || '（写真）'}
           ${photos.length?`<div class="photos">${photos.map(ph=>`<img src="${typeof ph==='string'?ph:ph.dataUrl}" alt="">`).join('')}</div>`:''}
         </div>
+        ${origPostLink(it)}
         ${it.meta&&it.meta.stuck?`<div style="margin-top:10px;font-size:13px;color:var(--red)">■ ${esc(it.meta.stuck)}</div>`:''}
         ${it.meta&&it.meta.route?`<div class="route" style="margin-top:10px;color:var(--paper)">行き先 <span class="to">${esc(it.meta.route)}</span>${it.meta.how?`・<b>${esc(it.meta.how)}</b>`:''}</div>${it.meta.note?`<div style="font-size:11px;color:#a9c4b4;margin-top:4px">${esc(it.meta.note)}</div>`:''}`:''}
         ${DECK_STATES.includes(it.state)?`<button class="px" onclick="openInKobo('${it.id}')" style="width:100%;height:50px;margin-top:14px;background:var(--gold);color:var(--ink);font-size:15px">工房でこの札を開く ▶</button>`:''}
