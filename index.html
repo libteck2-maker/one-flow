@@ -114,6 +114,11 @@ textarea:focus,input:focus{outline:none}
 .bars{display:flex;gap:3px;align-items:center;height:24px}
 .bars i{display:block;width:4px;background:var(--paper);animation:mic .6s steps(3) infinite}
 .throw{margin:16px 0 0;height:64px;width:100%;background:var(--gold);color:var(--ink);font-size:24px;flex:none}
+.boxrow{display:flex;gap:8px;margin-top:12px;align-items:stretch;flex-wrap:wrap;flex:none}
+.boxrow .dc-lbl{font-size:11px;color:var(--mint);letter-spacing:.08em;flex:none;align-self:center}
+.bbox{flex:1 1 30%;min-width:0;min-height:44px;background:#fff;color:var(--ink);border:3px solid var(--ink);box-shadow:3px 3px 0 var(--ink);font-size:15px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:4px 6px;cursor:pointer}
+.bbox small{font-size:10px;color:#4b4f45}
+.bbox.on{background:var(--gold);box-shadow:1px 1px 0 var(--ink);transform:translate(2px,2px)}
 .dest-chips{display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap;flex:none}
 .dest-chips .dc-lbl{font-size:11px;color:var(--mint);letter-spacing:.08em;flex:none}
 .dchip{flex:1 1 30%;min-width:0;height:40px;background:#fff;color:var(--ink);border:3px solid var(--ink);box-shadow:3px 3px 0 var(--ink);font-size:14px;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 6px;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -425,7 +430,8 @@ async function rpc(fn, args){
   if(error) throw error;
   return data;
 }
-const MID_STATES = ['仕分け済み','壁打ち中','溜まっている','叩き台あり'];
+// 「とまってる」数え方：記憶は沈める置き場なので数えない（v2の3箱対応）
+const MID_STATES = ['仕分け済み','壁打ち中','出すだけ','熟成','叩き台あり'];
 function stuckCount(){ return ITEMS.filter(i=>MID_STATES.includes(i.state)).length; }
 function updateBadge(){
   const b = document.getElementById('stuckBadge');
@@ -502,7 +508,7 @@ function renderGate(){
 /* =====================================================
    1. 入口
    ===================================================== */
-const IN = { text:'', photos:[], rec:false, chip:null, adding:false, uploading:0, photoFails:0 };
+const IN = { text:'', photos:[], rec:false, chip:null, box:'記憶', adding:false, uploading:0, photoFails:0 };
 /* 自由チップ：本人が作った行き先チップを端末に保存して行に残す */
 const CHIP_LS = 'flow_free_chips';
 let FREE_CHIPS = [];
@@ -532,6 +538,7 @@ function renderIreguchi(){
         <textarea id="inText" placeholder="思いついたこと、リンク、&#10;仕事のメモ、写真。&#10;そのままでええ。" aria-label="放り込む中身"></textarea>
         <div class="attach" id="attach"></div>
       </div>
+      <div class="boxrow" id="boxRow" role="group" aria-label="入れる箱"></div>
       <div class="dest-chips" id="destChips"></div>
       <button class="px throw" id="throwBtn">ほうりこむ ▼</button>
     </div>
@@ -555,7 +562,16 @@ function renderIreguchi(){
     }
   };
   document.getElementById('throwBtn').onclick = throwIn;
-  drawAttach(); drawChips(); drawTiles();
+  drawAttach(); drawBoxRow(); drawChips(); drawTiles();
+}
+/* 箱（v2）：放る瞬間に行き先の箱を選ぶ。出すだけ＝できあがり／熟成＝勝手に磨く／記憶＝覚えとく。既定は記憶 */
+const BOXES = [ ['出すだけ','できあがり'], ['熟成','勝手に磨く'], ['記憶','覚えとく'] ];
+const BOX_COLOR = { '出すだけ':'#ffb37a', '熟成':'#43d9ff', '記憶':'#8fb0c1', '叩き台あり':'#a77bff' };
+const boxColor = s => BOX_COLOR[s] || '#fff6dc';
+function drawBoxRow(){
+  const el = document.getElementById('boxRow'); if(!el) return;
+  el.innerHTML = '<span class="dc-lbl">箱</span>' + BOXES.map(([v,l])=>`<button class="bbox ${IN.box===v?'on':''}" data-box="${v}" aria-pressed="${IN.box===v}"><span>${v}</span><small>${l}</small></button>`).join('');
+  el.querySelectorAll('.bbox').forEach(b=>{ b.onclick = ()=>{ IN.box = b.dataset.box; drawBoxRow(); }; });
 }
 /* 写真は Storage（flow-photos バケット）に上げて、公開URLだけを meta.photos に持つ */
 function photoFileName(){
@@ -699,7 +715,14 @@ async function throwIn(){
         params.p_kind = (IN.chip==='仕事') ? '仕事メモ' : '種';
       }
     }
-    await rpc('flow_add', params);
+    const row = await rpc('flow_add', params);
+    // 箱へ進める：仕事メモは従来どおり「入った」のまま裏の仕分け（仕事レーン）に任せる。
+    // それ以外は、放る時に選んだ箱（既定=記憶）へ直接進める。
+    const isWork = params.p_kind === '仕事メモ' || meta.chip === '仕事';
+    if(row && row.id && !isWork){
+      await rpc('flow_set_state', { p_secret: SECRET, p_id: row.id, p_state: IN.box || '記憶' });
+    }
+    var thrownBox = isWork ? null : (IN.box || '記憶');
   }catch(e){
     btn.disabled = false; btn.textContent = 'ほうりこむ ▼';
     toast('入れられなかった。もう一度ためして');
@@ -711,9 +734,9 @@ async function throwIn(){
   Object.assign(fly.style,{left:(r.left-pr.left)+'px',top:(r.top-pr.top)+'px',width:r.width+'px',height:Math.min(r.height,120)+'px'});
   view.appendChild(fly);
   requestAnimationFrame(()=>requestAnimationFrame(()=>Object.assign(fly.style,{left:'60px',top:'66px',width:'14px',height:'14px',padding:'0',fontSize:'0',background:'#ffd23f'})));
-  IN.text=''; IN.photos=[]; IN.chip=null; IN.adding=false; IN.photoFails=0; ta.value=''; drawAttach(); drawChips();
+  IN.text=''; IN.photos=[]; IN.chip=null; IN.box='記憶'; IN.adding=false; IN.photoFails=0; ta.value=''; drawAttach(); drawBoxRow(); drawChips();
   btn.disabled = false; btn.textContent = 'ほうりこむ ▼';
-  setTimeout(async ()=>{ fly.remove(); await loadAll(); drawTiles(); toast('入った！ 分けるのは裏でやっとく','ok'); }, 600);
+  setTimeout(async ()=>{ fly.remove(); await loadAll(); drawTiles(); toast(thrownBox ? `入った！「${thrownBox}」の箱に入れた` : '入った！ 分けるのは裏でやっとく','ok'); }, 600);
 }
 function drawTiles(){
   const el = document.getElementById('tiles'); if(!el) return;
@@ -737,7 +760,7 @@ function openItem(id){ FLOW.selId = id; go('nagare/item'); }
    2. 工房（X札：ポスト工房ドット絵パック版の仕様どおり）
    ===================================================== */
 const K = { order:[], last:null, deal:0, ret:false, cur:null, draft:'', deciding:false };
-const DECK_STATES = ['溜まっている','叩き台あり'];
+const DECK_STATES = ['出すだけ','熟成','叩き台あり'];
 function deckItems(){ return ITEMS.filter(i=>DECK_STATES.includes(i.state)); }
 function syncDeck(){
   const ids = deckItems().map(i=>i.id);
@@ -763,7 +786,7 @@ function renderCard(){
     <div class="left">のこり ${d.length}まい</div>
     <div class="stage" id="stage">
       ${next?`<div class="nextc" style="background:${kindColor(next.kind)}"></div>`:''}
-      ${cur?cardHtml(cur):`<div class="empty"><div style="font-size:22px">いま札はない</div><div style="font-size:14px;color:var(--mint);line-height:1.7">溜まった種ができたら<br>ここに札が入るで</div></div>`}
+      ${cur?cardHtml(cur):`<div class="empty"><div style="font-size:22px">いま札はない</div><div style="font-size:14px;color:var(--mint);line-height:1.7">熟成・出すだけの札ができたら<br>ここに札が入るで</div></div>`}
     </div>
     <div class="trashrow"><button class="px b-trash" onclick="xTrash()" aria-label="この札をゴミ箱へ外す">ゴミ箱</button></div>
     <div class="subacts"><button onclick="K.cur=null;K.draft='';go('kobo/edit')">＋ 白紙から</button><button onclick="go('ireguchi')">＋ 気づき（入口へ）</button></div>
@@ -778,7 +801,7 @@ function cardHtml(c){
   const small = (c.body||'').length > 60 ? ' small' : '';
   return `<div class="card" id="card"><div class="anim" style="animation:${anim}">
     <div class="face" style="box-shadow:inset 0 0 0 6px ${col},8px 8px 0 #0b1510">
-      <div style="display:flex;justify-content:space-between;align-items:center"><span class="tag" style="background:${col}">${esc(c.kind)}</span><span style="font-size:12px;color:#4b4f45">出典：${esc(srcWithAuthor(c))}</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:center"><span style="display:flex;gap:6px"><span class="tag" style="background:${col}">${esc(c.kind)}</span><span class="tag" style="background:${boxColor(c.state)};font-size:11px;padding:0 6px">${esc(c.state)}</span></span><span style="font-size:12px;color:#4b4f45">出典：${esc(srcWithAuthor(c))}</span></div>
       <div class="seed${small}">${esc(c.body)}</div>
       ${ai?`<div class="rpg" style="flex:none"><div class="txt">${esc(ai)}</div></div>`:''}
     </div>
@@ -833,6 +856,7 @@ function openCardFull(cur){
       ${ai&&!draftsOf(cur)?`<div class="rpg" style="margin-top:14px"><div class="txt">${esc(ai)}</div></div>`:''}
       ${draftsHtml(cur)}
       ${draftActionHtml(cur)}
+      ${cur.state==='出すだけ'?`<button class="px" onclick="markPosted('${cur.id}', this)" style="width:100%;height:50px;margin-top:14px;background:var(--pink);color:var(--ink);font-size:15px">出した ▶（出たにする）</button>`:''}
     </div>`;
   const close = ()=>{ bg.remove(); sh.remove(); };
   bg.onclick = close;
@@ -867,15 +891,15 @@ async function xTrash(){
   renderCard();
   toastAct('ゴミ箱へ外した', 'もどす ↩', ()=>undoTrash(cur));
 }
-// ゴミ箱に入れた直後の取り消し：その場で山へもどす
+// ゴミ箱に入れた直後の取り消し：その場で山へもどす（戻し先は「熟成」の箱）
 async function undoTrash(it){
   try{
-    await rpc('flow_set_state', { p_secret: SECRET, p_id: it.id, p_state:'溜まっている' });
+    await rpc('flow_set_state', { p_secret: SECRET, p_id: it.id, p_state:'熟成' });
   }catch(e){
     toast('もどせなかった。流れのゴミ箱からもどせるで');
     return;
   }
-  it.state = '溜まっている';
+  it.state = '熟成';
   K.order = [it.id].concat(K.order.filter(x=>x!==it.id));
   K.deal++; K.ret = true;
   renderCard();
@@ -1030,7 +1054,9 @@ const STATIONS = [
   { id:'hirou', name:'拾う', sub:'入った', color:'#fff6dc', match:i=>i.state==='入った' },
   { id:'wakeru', name:'分ける', sub:'仕分け済み', color:'#5ce1a6', match:i=>i.state==='仕分け済み' },
   { id:'kabe', name:'壁打ち', sub:'壁打ち中', color:'#ff8a2b', lane:true, match:i=>i.state==='壁打ち中' },
-  { id:'tame', name:'溜める', sub:'溜まっている', color:'#43d9ff', lane:true, match:i=>i.state==='溜まっている' },
+  { id:'dasu', name:'出すだけ', sub:'できあがり・保留', color:'#ffb37a', match:i=>i.state==='出すだけ' },
+  { id:'juku', name:'熟成', sub:'勝手に磨く', color:'#43d9ff', lane:true, match:i=>i.state==='熟成' },
+  { id:'kioku', name:'記憶', sub:'覚えとく・沈んでる', color:'#8fb0c1', match:i=>i.state==='記憶' },
   { id:'tataki', name:'叩き台', sub:'叩き台あり', color:'#a77bff', match:i=>i.state==='叩き台あり' },
   { id:'kobo', name:'工房', sub:'出口・最後は本人の手', color:'#ffd23f', exit:true, match:i=>i.kind==='直し' },
   { id:'deta', name:'出た', sub:'X・note', color:'#ff7ab6', out:true, match:i=>i.state==='出た' },
@@ -1077,9 +1103,9 @@ function renderNagare(sheet){
         <div class="loop"><span class="ar">◀</span><span class="lt">反応が入口へもどる</span></div>
         <div class="stations">
           ${stHtml(STATIONS[0])}${stHtml(STATIONS[1])}
-          <div class="st-row">${stHtml(STATIONS[2])}${stHtml(STATIONS[3])}</div>
-          <div class="lane-note">壁打ちと溜めるは並んで走る</div>
-          ${stHtml(STATIONS[4])}${stHtml(STATIONS[5])}${stHtml(STATIONS[6])}${stHtml(STATIONS[7])}
+          <div class="st-row">${stHtml(STATIONS[2])}${stHtml(STATIONS[4])}</div>
+          <div class="lane-note">壁打ちと熟成は並んで走る</div>
+          ${stHtml(STATIONS[3])}${stHtml(STATIONS[5])}${stHtml(STATIONS[6])}${stHtml(STATIONS[7])}${stHtml(STATIONS[8])}${stHtml(STATIONS[9])}
         </div>
       </div>
     </div>
@@ -1145,6 +1171,7 @@ function renderItemDetail(){
         ${(it.meta&&it.meta.draft_request&&!draftsOf(it))?'<div style="margin-top:10px;font-size:13px;color:#c9a7ff">叩き台を依頼中…（夜の見守りで作ります）</div>':''}
         ${it.meta&&it.meta.stuck?`<div style="margin-top:10px;font-size:13px;color:var(--red)">■ ${esc(it.meta.stuck)}</div>`:''}
         ${it.meta&&it.meta.route?`<div class="route" style="margin-top:10px;color:var(--paper)">行き先 <span class="to">${esc(it.meta.route)}</span>${it.meta.how?`・<b>${esc(it.meta.how)}</b>`:''}</div>${it.meta.note?`<div style="font-size:11px;color:#a9c4b4;margin-top:4px">${esc(it.meta.note)}</div>`:''}`:''}
+        ${it.state==='出すだけ'?`<button class="px" onclick="markPosted('${it.id}', this)" style="width:100%;height:50px;margin-top:14px;background:var(--pink);color:var(--ink);font-size:15px">出した ▶（出たにする）</button>`:''}
         ${DECK_STATES.includes(it.state)?`<button class="px" onclick="openInKobo('${it.id}')" style="width:100%;height:50px;margin-top:14px;background:var(--gold);color:var(--ink);font-size:15px">工房でこの札を開く ▶</button>`:''}
         ${it.state==='外した'?`<button class="px" onclick="restoreToDeck('${it.id}', this)" style="width:100%;height:50px;margin-top:14px;background:#43d9ff;color:var(--ink);font-size:15px">山にもどす ↩</button><div style="font-size:12px;color:#a9c4b4;margin-top:6px">ゴミ箱に外した札や。言葉は残ってるで。</div>`:''}
       </div>
@@ -1158,17 +1185,32 @@ function renderItemDetail(){
     </div>
   </div>`;
 }
-// ゴミ箱から復元：state を「溜まっている」に戻してデッキへ復活させる
+// 「出すだけ」の札を出したことにする：state を「出た」へ進める
+async function markPosted(id, btn){
+  if(btn){ btn.disabled = true; btn.textContent = '出してる…'; }
+  try{
+    await rpc('flow_set_state', { p_secret: SECRET, p_id: id, p_state:'出た' });
+  }catch(e){
+    if(btn){ btn.disabled = false; btn.textContent = '出した ▶（出たにする）'; }
+    toast('出せなかった。もう一度ためして');
+    return;
+  }
+  const it = BYID[id]; if(it) it.state = '出た';
+  document.querySelectorAll('.cardfull').forEach(e=>e.remove());
+  render();
+  toast('出た！','ok');
+}
+// ゴミ箱から復元：state を「熟成」に戻してデッキへ復活させる
 async function restoreToDeck(id, btn){
   if(btn){ btn.disabled = true; btn.textContent = 'もどしてる…'; }
   try{
-    await rpc('flow_set_state', { p_secret: SECRET, p_id: id, p_state:'溜まっている' });
+    await rpc('flow_set_state', { p_secret: SECRET, p_id: id, p_state:'熟成' });
   }catch(e){
     if(btn){ btn.disabled = false; btn.textContent = '山にもどす ↩'; }
     toast('もどせなかった。もう一度ためして');
     return;
   }
-  const it = BYID[id]; if(it) it.state = '溜まっている';
+  const it = BYID[id]; if(it) it.state = '熟成';
   render();
   toast('山にもどした','ok');
 }
