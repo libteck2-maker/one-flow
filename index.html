@@ -97,10 +97,10 @@ textarea:focus,input:focus{outline:none}
 .sky .tokobo{position:absolute;right:10px;bottom:2px;width:30px;height:30px;background:var(--gold);border:3px solid var(--ink);display:flex;align-items:center;justify-content:center}
 .sky button.full{position:absolute;inset:0;background:transparent;border:none}
 
-.drop-wrap{flex:1;min-height:0;display:flex;flex-direction:column;padding:14px 16px 0}
-.hello{display:flex;align-items:baseline;justify-content:space-between}
+.drop-wrap{flex:1 0 auto;min-height:0;display:flex;flex-direction:column;padding:14px 16px 0}
+.hello{display:flex;align-items:baseline;justify-content:space-between;flex:none}
 .hello .big{font-size:24px;color:var(--gold);text-shadow:3px 3px 0 var(--ink)}
-.paper{position:relative;flex:1;min-height:200px;margin-top:10px;background:var(--paper);border:4px solid var(--ink);box-shadow:inset 0 0 0 6px var(--mint),8px 8px 0 var(--ink);display:flex;flex-direction:column;padding:14px 16px 10px;color:#1a1f1a}
+.paper{position:relative;flex:1;min-height:110px;margin-top:10px;background:var(--paper);border:4px solid var(--ink);box-shadow:inset 0 0 0 6px var(--mint),8px 8px 0 var(--ink);display:flex;flex-direction:column;padding:14px 16px 10px;color:#1a1f1a}
 .paper textarea{flex:1;min-height:0;width:100%;border:none;resize:none;background:repeating-linear-gradient(transparent 0 33px,var(--line) 33px 35px);line-height:35px;font-size:18px;font-family:var(--read);color:#1a1f1a;padding:0}
 .paper textarea::placeholder{color:#a59c80}
 .attach{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-height:44px;padding-top:6px}
@@ -113,8 +113,8 @@ textarea:focus,input:focus{outline:none}
 .attach .upnote.ng{color:var(--red)}
 .bars{display:flex;gap:3px;align-items:center;height:24px}
 .bars i{display:block;width:4px;background:var(--paper);animation:mic .6s steps(3) infinite}
-.throw{margin:16px 0 0;height:64px;width:100%;background:var(--gold);color:var(--ink);font-size:24px}
-.dest-chips{display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap}
+.throw{margin:16px 0 0;height:64px;width:100%;background:var(--gold);color:var(--ink);font-size:24px;flex:none}
+.dest-chips{display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap;flex:none}
 .dest-chips .dc-lbl{font-size:11px;color:var(--mint);letter-spacing:.08em;flex:none}
 .dchip{flex:1 1 30%;min-width:0;height:40px;background:#fff;color:var(--ink);border:3px solid var(--ink);box-shadow:3px 3px 0 var(--ink);font-size:14px;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 6px;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .dchip .dot{width:9px;height:9px;border:2px solid var(--ink);flex:none;background:transparent}
@@ -517,7 +517,7 @@ function todayCount(){
 function renderIreguchi(){
   const blocks = ITEMS.slice(0,6).map((d,i)=>`<i class="blk" style="background:${kindColor(d.kind)};animation-duration:${9+i*2.3}s;animation-delay:-${i*2.7}s"></i>`).join('');
   view.innerHTML = `
-  <div class="screen">
+  <div class="screen scroll">
     <div class="sky ${skyClass()}">
       <i class="sun"></i><i class="star" style="left:120px;top:16px"></i><i class="star" style="left:220px;top:30px;animation-delay:.6s"></i><i class="star" style="left:300px;top:10px;animation-delay:1.2s"></i>
       <div class="title">一本の流れ</div>
