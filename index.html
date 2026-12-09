@@ -232,6 +232,7 @@ textarea:focus,input:focus{outline:none}
 .stn .blocks{display:flex;flex-wrap:wrap;gap:3px;margin-top:6px}
 .stn .blocks i{width:12px;height:12px;border:2px solid var(--ink)}
 .stn .cnt{position:absolute;top:-12px;right:-8px;background:var(--ink);color:var(--paper);border:3px solid var(--paper);font-size:11px;padding:1px 6px}
+.stn .cnt.back{right:auto;left:-8px;background:#ff7ab6;color:var(--ink)}
 .stn.exit{background:var(--gold)}
 .stn.out{background:#ffe3f0}
 .lane-note{margin-left:44px;font-size:11px;color:#7fa892;margin-top:-8px}
@@ -386,6 +387,21 @@ function jukuseiHtml(it){
     </div>`).join('');
   return `<div style="margin-top:16px"><div style="font-size:16px;color:#43d9ff">熟成レポート（${j.count||j.history.length}回 磨かれた）</div>
     <div style="font-size:12px;color:#a9c4b4;margin-top:2px">熟成の札は、夜の見守りが外の材料（Xの蓄積・学習DB・ロボ林の決まったこと）を参照して勝手に磨くで</div>
+    ${histHtml}</div>`;
+}
+const kiokuOf = it => (it && it.meta && it.meta.kioku && typeof it.meta.kioku==='object') ? it.meta.kioku : null;
+// 記憶の再浮上（meta.kioku）：新しい材料と繋がって「回ってきた」記録。状態は記憶のまま
+function kiokuHtml(it){
+  const k = kiokuOf(it); if(!k || !Array.isArray(k.history) || !k.history.length) return '';
+  const hist = k.history.slice().reverse();
+  const histHtml = hist.map((v, i)=>`
+    <div style="margin-top:${i?10:6}px">
+      <div style="font-size:12px;color:#ff7ab6">${i===0?'最新':'前回'}・${esc(fmtTime(v.at))}</div>
+      <div style="font-size:14px;margin-top:2px">↩ ${esc(v.trigger_label||'新しい材料')} と繋がって回ってきた</div>
+      ${v.connect?`<div style="font-size:13px;color:#a9c4b4;margin-top:2px">${esc(v.connect)}</div>`:''}
+    </div>`).join('');
+  return `<div style="margin-top:16px"><div style="font-size:16px;color:#ff7ab6">回ってきた（${k.count||k.history.length}回）</div>
+    <div style="font-size:12px;color:#a9c4b4;margin-top:2px">記憶の札は普段は沈んでる。新しい種や世の中の出来事と繋がった時だけ、こうして回ってくるで</div>
     ${histHtml}</div>`;
 }
 // 全文シート下部の叩き台ボタン／依頼中表示
@@ -874,6 +890,7 @@ function openCardFull(cur){
       ${ai&&!draftsOf(cur)?`<div class="rpg" style="margin-top:14px"><div class="txt">${esc(ai)}</div></div>`:''}
       ${draftsHtml(cur)}
       ${jukuseiHtml(cur)}
+      ${kiokuHtml(cur)}
       ${draftActionHtml(cur)}
       ${cur.state==='出すだけ'?`<button class="px" onclick="markPosted('${cur.id}', this)" style="width:100%;height:50px;margin-top:14px;background:var(--pink);color:var(--ink);font-size:15px">出した ▶（出たにする）</button>`:''}
     </div>`;
@@ -1075,7 +1092,7 @@ const STATIONS = [
   { id:'kabe', name:'壁打ち', sub:'壁打ち中', color:'#ff8a2b', lane:true, match:i=>i.state==='壁打ち中' },
   { id:'dasu', name:'出すだけ', sub:'できあがり・保留', color:'#ffb37a', match:i=>i.state==='出すだけ' },
   { id:'juku', name:'熟成', sub:'勝手に磨く', color:'#43d9ff', lane:true, match:i=>i.state==='熟成' },
-  { id:'kioku', name:'記憶', sub:'覚えとく・沈んでる', color:'#8fb0c1', match:i=>i.state==='記憶' },
+  { id:'kioku', name:'記憶', sub:'覚えとく・沈んでる', color:'#8fb0c1', all:true, match:i=>i.state==='記憶' },
   { id:'tataki', name:'叩き台', sub:'叩き台あり', color:'#a77bff', match:i=>i.state==='叩き台あり' },
   { id:'kobo', name:'工房', sub:'出口・最後は本人の手', color:'#ffd23f', exit:true, match:i=>i.kind==='直し' },
   { id:'deta', name:'出た', sub:'X・note', color:'#ff7ab6', out:true, match:i=>i.state==='出た' },
@@ -1101,6 +1118,7 @@ function renderNagare(sheet){
       <div class="nm"><span>${s.name}</span><small>${s.sub}</small></div>
       <div class="blocks">${its.slice(0,30).map(()=>`<i style="background:${s.color}"></i>`).join('') || '<span style="font-size:11px;color:#4b4f45">まだない</span>'}</div>
       ${its.length?`<span class="cnt">${its.length}</span>`:''}
+      ${s.id==='kioku' && ITEMS.some(i=>i.state==='記憶'&&kiokuOf(i))?`<span class="cnt back">↩回ってきた${ITEMS.filter(i=>i.state==='記憶'&&kiokuOf(i)).length}</span>`:''}
     </button>`; };
   const springs = [...new Set(ITEMS.map(i=>i.source))];
   view.innerHTML = `<div class="screen">
@@ -1148,6 +1166,7 @@ function itemRowHtml(i){
     <div class="meta"><span class="tag" style="background:${kindColor(i.kind)};font-size:10px;padding:0 5px">${esc(i.kind)}</span><span>${esc(srcLabel(i.source))}・${esc(fmtTime(i.created_at))}</span><span>${esc(i.state)}</span>${i.meta&&i.meta.lock?'<span>🔒 外のAIには渡さない</span>':''}${i.kind==='反応'?'<span style="color:#c2186b">↩ もどってきた</span>':''}</div>
     <div class="bd">${esc(photos.length && !i.body.trim() ? '（写真'+photos.length+'枚）' : i.body)}</div>
     ${photos.length?`<div class="photos">${photos.map(p=>`<img src="${typeof p==='string'?p:p.dataUrl}" alt="">`).join('')}</div>`:''}
+    ${kiokuOf(i)?`<div class="why" style="color:#c2186b">↩ ${esc((kiokuOf(i).history||[]).slice(-1)[0]?.trigger_label||'新しい材料')} と繋がって回ってきた</div>`:''}
     ${i.meta&&i.meta.stuck?`<div class="why">■ ${esc(i.meta.stuck)}</div>`:''}
     ${i.meta&&i.meta.route?`<div class="route">行き先 <span class="to">${esc(i.meta.route)}</span>${i.meta.how?`・<b>${esc(i.meta.how)}</b>`:''}</div>`:''}
   </button>`;
@@ -1188,6 +1207,7 @@ function renderItemDetail(){
         ${origPostLink(it)}
         ${draftsHtml(it)}
         ${jukuseiHtml(it)}
+        ${kiokuHtml(it)}
         ${(it.meta&&it.meta.draft_request&&!draftsOf(it))?'<div style="margin-top:10px;font-size:13px;color:#c9a7ff">叩き台を依頼中…（夜の見守りで作ります）</div>':''}
         ${it.meta&&it.meta.stuck?`<div style="margin-top:10px;font-size:13px;color:var(--red)">■ ${esc(it.meta.stuck)}</div>`:''}
         ${it.meta&&it.meta.route?`<div class="route" style="margin-top:10px;color:var(--paper)">行き先 <span class="to">${esc(it.meta.route)}</span>${it.meta.how?`・<b>${esc(it.meta.how)}</b>`:''}</div>${it.meta.note?`<div style="font-size:11px;color:#a9c4b4;margin-top:4px">${esc(it.meta.note)}</div>`:''}`:''}
